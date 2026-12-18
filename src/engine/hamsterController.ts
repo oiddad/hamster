@@ -248,6 +248,33 @@ export class HamsterController {
       }
     }
 
+    // 6b. Gentle bounce off strolling family members' sneakers (skip when they are actively catching you!)
+    for (const person of house.people.getPersonColliders()) {
+      if (person.chasing) continue;
+      if (pos.y < person.y - 0.2 || pos.y > person.y + 1.55) continue;
+      const dx = pos.x - person.x;
+      const dz = pos.z - person.z;
+      const distSq = dx * dx + dz * dz;
+      const minDist = R + person.radius;
+      if (distSq < minDist * minDist && distSq > 0.0001) {
+        const dist = Math.sqrt(distSq);
+        const nx = dx / dist;
+        const nz = dz / dist;
+        const overlap = minDist - dist;
+        pos.x += nx * overlap;
+        pos.z += nz * overlap;
+        const vn = this.velocity.x * nx + this.velocity.z * nz;
+        if (vn < 0) {
+          this.velocity.x -= 1.38 * vn * nx;
+          this.velocity.z -= 1.38 * vn * nz;
+          if (-vn > 0.8 && this.bumpCooldown <= 0) {
+            bouncedStrength = Math.max(bouncedStrength, Math.min(1, -vn / 3.8));
+            this.bumpCooldown = 0.25;
+          }
+        }
+      }
+    }
+
     // 7. Resolve Floor & Stair/Tube Ramp support height!
     const feetY = pos.y - R;
     let supportY = -999;
@@ -289,9 +316,9 @@ export class HamsterController {
       this.grounded = false;
     }
 
-    // Keep safely inside the house bounds
-    pos.x = THREE.MathUtils.clamp(pos.x, -7.8 + R, 7.8 - R);
-    pos.z = THREE.MathUtils.clamp(pos.z, -5.8 + R, 5.8 - R);
+    // Keep safely inside the fenced yard bounds (allows rolling out the dog door!)
+    pos.x = THREE.MathUtils.clamp(pos.x, -14.6 + R, 14.6 - R);
+    pos.z = THREE.MathUtils.clamp(pos.z, -12.2 + R, 14.2 - R);
 
     return {
       speed: Math.hypot(this.velocity.x, this.velocity.z),

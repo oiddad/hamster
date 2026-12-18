@@ -1,3 +1,4 @@
 node_modules/
 dist/
+annotations.json
 .DS_Store

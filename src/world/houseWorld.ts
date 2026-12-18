@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BALL_RADIUS } from '../config/ballThemes.js';
+import { HousePeopleManager, PeopleUpdateResult } from './housePeople.js';
 import {
   BoxCollider,
   CollectibleSeed,
@@ -35,18 +36,21 @@ export class HouseWorld {
   public readonly ramps: RampZone[] = [];
   public readonly secrets: SecretZone[] = [];
   public readonly seeds: CollectibleSeed[] = [];
-
-  public readonly spawnPosition = new THREE.Vector3(-4.2, BALL_RADIUS, 2.6);
-  public readonly spawnYaw = -Math.PI * 0.15;
-
-  private readonly wallMaterials: THREE.MeshStandardMaterial[] = [];
-  private readonly fairyLights: THREE.Mesh[] = [];
-  private readonly roomLabels: Array<{ name: string; minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number }> = [];
+  public readonly people = new HousePeopleManager();
 
   // Story heights
   public static readonly FLOOR1_Y = 0.0;
   public static readonly FLOOR2_Y = 3.2;
   public static readonly CEILING2_Y = 6.4;
+
+  public readonly spawnPosition = new THREE.Vector3(-5.45, HouseWorld.FLOOR2_Y + BALL_RADIUS, 2.8);
+  public readonly spawnYaw = -Math.PI * 0.5; // Facing +X right out the open hamster cage door!
+
+  private readonly wallMaterials: THREE.MeshStandardMaterial[] = [];
+  private readonly fairyLights: THREE.Mesh[] = [];
+  private dogDoorFlapPivot: THREE.Group | null = null;
+  private dogDoorAngle = 0;
+  private readonly roomLabels: Array<{ name: string; minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number }> = [];
 
   constructor() {
     this.root.add(
@@ -66,6 +70,10 @@ export class HouseWorld {
     this.buildSecretTunnels();
     this.buildCollectibleSeeds();
     this.defineRoomLabels();
+
+    // Attach family members to their floor groups so cutaways in /inspector.html match cleanly!
+    this.floor1Group.add(this.people.floor1Group);
+    this.floor2Group.add(this.people.floor2Group);
   }
 
   // --- Material Helpers (Chunky Flat-Shaded Wobbly Life Palette!) ---
@@ -228,8 +236,8 @@ export class HouseWorld {
     const T = 0.22;
     const y0 = HouseWorld.FLOOR1_Y;
 
-    // 1st Floor walkable slab
-    this.floors.push({ minX: -8.0, maxX: 8.0, minZ: -6.0, maxZ: 6.0, y: 0.0 });
+    // 1st Floor + Front Porch + Entire Fenced Yard walkable slab!
+    this.floors.push({ minX: -15.0, maxX: 15.0, minZ: -12.5, maxZ: 14.5, y: 0.0 });
 
     // Room floor surfaces (bright Wobbly Life color coding!)
     const oakMat = this.mat(0xd6a674, 0.72);
@@ -259,16 +267,45 @@ export class HouseWorld {
     const extWallMat = this.mat(0xf7efe0, 0.78, true); // Warm cream siding/interior
     const intWallMat = this.mat(0xfff9f0, 0.82, true); // Soft warm white drywall
 
-    // Left wall (x = -8), Right wall (x = +8), Back wall (z = -6), Front wall (z = +6)
+    // Left wall (x = -8), Right wall (x = +8), Back wall (z = -6), Front wall (z = +6 with Dog Door opening!)
     this.addWallSpan(this.floor1Group, -8.12, -7.88, -6.12, 6.12, y0, H, extWallMat);
     this.addWallSpan(this.floor1Group, 7.88, 8.12, -6.12, 6.12, y0, H, extWallMat);
     this.addWallSpan(this.floor1Group, -8.12, 8.12, -6.12, -5.88, y0, H, extWallMat);
-    this.addWallSpan(this.floor1Group, -8.12, 8.12, 5.88, 6.12, y0, H, extWallMat);
+    // Front wall split around Dog Door opening at X in [0.55, 1.35], Y in [0, 0.88]!
+    this.addWallSpan(this.floor1Group, -8.12, 0.55, 5.88, 6.12, y0, H, extWallMat);
+    this.addWallSpan(this.floor1Group, 1.35, 8.12, 5.88, 6.12, y0, H, extWallMat);
+    this.addWallSpan(this.floor1Group, 0.55, 1.35, 5.88, 6.12, y0 + 0.88, H - 0.88, extWallMat);
 
-    // Decorative Front Door (inside Foyer at z = 5.85)
-    const doorMat = this.mat(0xe05d44, 0.65); // Cheerful suburban red front door!
-    this.addBox(this.floor1Group, 0.9, 1.15, 5.84, 1.15, 2.3, 0.1, doorMat, false);
-    this.addBox(this.floor1Group, 0.9, 0.015, 5.2, 1.1, 0.03, 0.65, this.mat(0xb87c4b, 0.9), false); // Welcome mat
+    // Cheerful Red Front Door with Swinging Dog Door at bottom (x = 0.95, z = 6.0)!
+    const doorMat = this.mat(0xe05d44, 0.65);
+    const dogFrameMat = this.mat(0xf8fafc, 0.55);
+    // Upper door panel above dog door + narrow side stiles
+    this.addBox(this.floor1Group, 0.95, 1.62, 5.95, 1.18, 1.48, 0.14, doorMat, false);
+    this.addBox(this.floor1Group, 0.46, 0.44, 5.95, 0.2, 0.88, 0.14, doorMat, false);
+    this.addBox(this.floor1Group, 1.44, 0.44, 5.95, 0.2, 0.88, 0.14, doorMat, false);
+    // Brass doorknob
+    this.addBox(this.floor1Group, 1.42, 1.05, 5.84, 0.08, 0.08, 0.1, this.mat(0xfde047, 0.35), false);
+    // White Dog Door Frame
+    this.addBox(this.floor1Group, 0.95, 0.87, 5.98, 0.88, 0.07, 0.28, dogFrameMat, false); // Top lintel
+    this.addBox(this.floor1Group, 0.55, 0.44, 5.98, 0.07, 0.88, 0.28, dogFrameMat, false); // Left jamb
+    this.addBox(this.floor1Group, 1.35, 0.44, 5.98, 0.07, 0.88, 0.28, dogFrameMat, false); // Right jamb
+    // Swinging Translucent Dog Door Flap (pivoted at top hinge y = 0.84)
+    this.dogDoorFlapPivot = new THREE.Group();
+    this.dogDoorFlapPivot.position.set(0.95, 0.84, 6.0);
+    const flapMat = new THREE.MeshStandardMaterial({
+      color: 0xbae6fd,
+      transparent: true,
+      opacity: 0.48,
+      roughness: 0.25,
+      side: THREE.DoubleSide,
+    });
+    const flapMesh = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.78, 0.03), flapMat);
+    flapMesh.position.y = -0.39;
+    this.dogDoorFlapPivot.add(flapMesh);
+    this.floor1Group.add(this.dogDoorFlapPivot);
+    // Welcome mat inside & outside
+    this.addBox(this.floor1Group, 0.95, 0.015, 5.2, 1.1, 0.03, 0.65, this.mat(0xb87c4b, 0.9), false);
+    this.addBox(this.floor1Group, 0.95, 0.055, 6.75, 1.1, 0.03, 0.65, this.mat(0xb87c4b, 0.9), false);
 
     // --- Interior Walls (1st Floor) ---
     // 1. Living Room / Kitchen dividing wall at z = 0 (X from -7.88 to -1.6)
@@ -618,26 +655,70 @@ export class HouseWorld {
     const pinkQuilt = this.mat(0xff7aa2, 0.88);
     const purplePillow = this.mat(0xc77dff, 0.9);
 
-    // Cozy pastel Bed (x = -4.4, z = 4.6)
-    this.addBox(g, -4.4, y2 + 0.32, 4.65, 2.1, 0.64, 1.45, whiteWood);
-    this.addBox(g, -4.4, y2 + 0.68, 4.65, 1.98, 0.15, 1.35, pinkQuilt, false);
-    this.addBox(g, -5.15, y2 + 0.8, 4.65, 0.42, 0.2, 0.95, purplePillow, false);
+    // Cozy pastel Bed (shifted slightly toward front wall for wide open space around the hamster cage!)
+    this.addBox(g, -4.4, y2 + 0.32, 4.92, 2.1, 0.64, 1.45, whiteWood);
+    this.addBox(g, -4.4, y2 + 0.68, 4.92, 1.98, 0.15, 1.35, pinkQuilt, false);
+    this.addBox(g, -5.15, y2 + 0.8, 4.92, 0.42, 0.2, 0.95, purplePillow, false);
 
     // Art Desk (x = -3.8, z = 1.05)
     this.addBox(g, -3.8, y2 + 0.42, 1.05, 1.5, 0.84, 0.72, this.mat(0xffb5a7, 0.75));
     // Cute colorful Bookshelf (x = -2.2, z = 1.0)
     this.addBox(g, -2.2, y2 + 0.75, 1.0, 0.95, 1.5, 0.48, this.mat(0xfde047, 0.75));
 
-    // GIANT HAMSTER HOME CAGE & EXERCISE WHEEL on the floor! (x = -6.0, z = 2.8)
-    const cageBase = this.mat(0x38bdf8, 0.6);
+    // WALKABLE HAMSTER HOME CAGE (Spawn Point! X: [-6.35, -4.65], Z: [2.15, 3.45], open gate on +X side!)
+    const cageBase = this.mat(0x38bdf8, 0.55);
     const beddingMat = this.mat(0xfef08a, 0.95);
+    const wireMat = this.mat(0xf8fafc, 0.45);
     const wheelMat = this.mat(0xff5fa2, 0.55);
-    this.addBox(g, -5.9, y2 + 0.16, 2.8, 1.25, 0.32, 0.85, cageBase);
-    this.addBox(g, -5.9, y2 + 0.33, 2.8, 1.14, 0.06, 0.74, beddingMat, false);
-    // Exercise Wheel inside the cage!
-    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.045, 8, 18), wheelMat);
-    wheel.position.set(-5.65, y2 + 0.62, 2.8);
+    const waterMat = this.mat(0x38bdf8, 0.25);
+
+    // Low walkable tray floor + soft yellow bedding (non-blocking so you roll right out!)
+    this.addBox(g, -5.5, y2 + 0.012, 2.8, 1.72, 0.024, 1.32, cageBase, false);
+    this.addBox(g, -5.5, y2 + 0.028, 2.8, 1.58, 0.015, 1.18, beddingMat, false);
+
+    // 3 solid-rimmed cage walls (Back z=2.15, Left x=-6.35, Front z=3.45) with colliders
+    this.addBox(g, -5.5, y2 + 0.45, 2.15, 1.72, 0.9, 0.07, cageBase, true, 'cage-wall'); // Back rim collider
+    this.addBox(g, -6.35, y2 + 0.45, 2.8, 0.07, 0.9, 1.32, cageBase, true, 'cage-wall'); // Left rim collider
+    this.addBox(g, -5.5, y2 + 0.45, 3.45, 1.72, 0.9, 0.07, cageBase, true, 'cage-wall'); // Front rim collider
+
+    // Make the tall parts of the cage look like airy white wire bars (hide solid wall above low blue rim!)
+    // Replace the 3 colliders' visual mesh height with a low blue tray rim + vertical wire bars!
+    const last3 = g.children.slice(-3);
+    for (const m of last3) {
+      m.scale.y = 0.22;
+      m.position.y = y2 + 0.1;
+    }
+
+    // Wire cage bars + top roof frame!
+    for (let bx = -6.3; bx <= -4.7; bx += 0.2) {
+      this.addBox(g, bx, y2 + 0.52, 2.15, 0.025, 0.85, 0.025, wireMat, false);
+      this.addBox(g, bx, y2 + 0.52, 3.45, 0.025, 0.85, 0.025, wireMat, false);
+    }
+    for (let bz = 2.2; bz <= 3.4; bz += 0.2) {
+      this.addBox(g, -6.35, y2 + 0.52, bz, 0.025, 0.85, 0.025, wireMat, false);
+    }
+    // Top roof border rails
+    this.addBox(g, -5.5, y2 + 0.95, 2.15, 1.74, 0.05, 0.05, cageBase, false);
+    this.addBox(g, -5.5, y2 + 0.95, 3.45, 1.74, 0.05, 0.05, cageBase, false);
+    this.addBox(g, -6.35, y2 + 0.95, 2.8, 0.05, 0.05, 1.34, cageBase, false);
+    this.addBox(g, -4.65, y2 + 0.95, 2.8, 0.05, 0.05, 1.34, cageBase, false);
+
+    // Swung-open pink cage door on the +X exit so you know where to escape!
+    const openGate = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.72, 0.65), wheelMat);
+    openGate.position.set(-4.42, y2 + 0.45, 3.62);
+    openGate.rotation.y = 0.75;
+    g.add(openGate);
+
+    // Giant Pink Exercise Wheel + Water Bottle + Seed Bowl tucked in back-left of cage!
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.05, 8, 18), wheelMat);
+    wheel.position.set(-6.05, y2 + 0.36, 2.48);
     g.add(wheel);
+    const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.28, 8), waterMat);
+    bottle.position.set(-6.22, y2 + 0.52, 3.18);
+    g.add(bottle);
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.07, 10), this.mat(0xf97316, 0.6));
+    bowl.position.set(-6.05, y2 + 0.06, 3.2);
+    g.add(bowl);
   }
 
   private buildBrotherBedroomFurniture(y2: number): void {
@@ -934,6 +1015,7 @@ export class HouseWorld {
 
   private defineRoomLabels(): void {
     this.roomLabels.push(
+      { name: 'Hamster Home Cage', minX: -6.38, maxX: -4.62, minY: 3.1, maxY: 4.3, minZ: 2.12, maxZ: 3.48 },
       { name: 'Secret Mouse-Hole Tunnel', minX: -7.9, maxX: -7.05, minY: 0, maxY: 1.0, minZ: -0.7, maxZ: 0.7 },
       { name: 'CritterTrail Express Tube', minX: -7.7, maxX: -6.5, minY: 0.4, maxY: 3.1, minZ: -3.6, maxZ: 2.2 },
       { name: 'Under-Stairs Pillow Fort', minX: -1.5, maxX: 0.3, minY: 0, maxY: 1.5, minZ: -2.0, maxZ: 0.2 },
@@ -947,7 +1029,44 @@ export class HouseWorld {
       { name: "Brother's Bedroom", minX: 2.0, maxX: 8, minY: 3.1, maxY: 6.5, minZ: -6, maxZ: 0 },
       { name: 'Upstairs Bathroom', minX: 2.0, maxX: 8, minY: 3.1, maxY: 6.5, minZ: 0, maxZ: 6 },
       { name: 'Upstairs Hallway', minX: -1.6, maxX: 2.0, minY: 3.1, maxY: 6.5, minZ: -6, maxZ: 6 },
+      { name: 'Front Porch', minX: -5.2, maxX: 5.2, minY: -0.5, maxY: 3.5, minZ: 6.0, maxZ: 8.3 },
+      { name: 'Outside Yard (Freedom!)', minX: -16, maxX: 16, minY: -0.5, maxY: 6.0, minZ: -14, maxZ: 16 },
     );
+  }
+
+  public isInsideHamsterCage(pos: THREE.Vector3): boolean {
+    return (
+      pos.x >= -6.38 &&
+      pos.x <= -4.62 &&
+      pos.y >= 3.1 &&
+      pos.y <= 4.3 &&
+      pos.z >= 2.12 &&
+      pos.z <= 3.48
+    );
+  }
+
+  /**
+   * True when the hamster is safe from being chased: inside the Hamster Cage,
+   * tucked inside one of the 3 secret tunnels/hideouts, or outside in the yard!
+   */
+  public isSafeFromPeople(pos: THREE.Vector3): boolean {
+    if (this.isInsideHamsterCage(pos)) return true;
+    // Outside the house (through the dog door!)
+    if (pos.z > 6.05 || pos.z < -6.05 || pos.x < -8.05 || pos.x > 8.05) return true;
+    // Hiding inside any secret tunnel or pillow fort!
+    for (const sec of this.secrets) {
+      if (
+        pos.x >= sec.minX &&
+        pos.x <= sec.maxX &&
+        pos.y >= sec.minY &&
+        pos.y <= sec.maxY &&
+        pos.z >= sec.minZ &&
+        pos.z <= sec.maxZ
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   public getRoomNameAt(pos: THREE.Vector3): string {
@@ -976,7 +1095,7 @@ export class HouseWorld {
     }
   }
 
-  public update(elapsedSec: number): void {
+  public update(elapsedSec: number, dt = 0.016, hamsterPos?: THREE.Vector3): PeopleUpdateResult {
     for (const seed of this.seeds) {
       if (seed.collected) continue;
       seed.mesh.rotation.y = elapsedSec * 2.1 + seed.phase;
@@ -986,6 +1105,23 @@ export class HouseWorld {
     for (const orb of this.fairyLights) {
       orb.scale.setScalar(pulse);
     }
+
+    // Animate swinging Dog Door flap whenever the hamster ball rolls through (x=0.95, z=6.0)!
+    if (this.dogDoorFlapPivot) {
+      let targetAngle = 0;
+      if (hamsterPos && hamsterPos.y < 1.2 && Math.abs(hamsterPos.x - 0.95) < 0.72) {
+        const dz = hamsterPos.z - 6.0;
+        if (Math.abs(dz) < 0.82) {
+          // Swing away from the hamster ball!
+          targetAngle = dz <= 0 ? -1.15 : 1.15;
+        }
+      }
+      this.dogDoorAngle = THREE.MathUtils.lerp(this.dogDoorAngle, targetAngle, Math.min(1, dt * 11));
+      this.dogDoorFlapPivot.rotation.x = this.dogDoorAngle;
+    }
+
+    const safe = hamsterPos ? this.isSafeFromPeople(hamsterPos) : true;
+    return this.people.update(dt, hamsterPos, safe, this.colliders);
   }
 
   /**

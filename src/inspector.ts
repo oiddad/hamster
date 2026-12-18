@@ -905,7 +905,7 @@ function animate(now: number): void {
   );
   camera.lookAt(orbit.target);
 
-  houseWorld.update(elapsedSec);
+  houseWorld.update(elapsedSec, dt);
   if (activeSceneId === 'hamster-ball') {
     hamsterBall.updateRoll(dt, chkRollDemo.checked ? demoVel : zeroVel, 0, false);
   }

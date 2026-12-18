@@ -228,8 +228,9 @@ window.addEventListener('keydown', (e) => {
     sound.playSqueak();
   } else if (e.code === 'KeyR' && !e.repeat && isDesktopPlaying) {
     controller.resetToSpawn(house.spawnPosition, house.spawnYaw);
+    house.people.resetAllChases();
     sound.playSqueak();
-    showToast('BACK IN LIVING ROOM!', 'Ready to roll again!', 2.0);
+    showToast('BACK IN HAMSTER CAGE!', 'Roll out the open gate to escape!', 2.2);
   }
 });
 
@@ -277,18 +278,42 @@ function recenterVRSeat(): void {
 // --- Main Animation Loop ---
 let prevTime = performance.now();
 let lastRoomName = '';
+let catchCooldown = 0;
 
 renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
   prevTime = now;
   const elapsedSec = now * 0.001;
+  if (catchCooldown > 0) catchCooldown = Math.max(0, catchCooldown - dt);
 
   const inVR = renderer.xr.isPresenting;
   const active = inVR || isDesktopPlaying;
 
-  house.update(elapsedSec);
+  const peopleResult = house.update(elapsedSec, dt, active ? controller.rig.position : undefined);
 
   if (active) {
+    if (peopleResult.justSpottedBy && catchCooldown <= 0) {
+      sound.playAlertSpot();
+      controller.pulseHaptics(renderer, 'both', 0.45, 70);
+      showToast(
+        `${peopleResult.justSpottedBy.toUpperCase()} SPOTTED YOU!`,
+        'Roll away, hide in a secret tunnel, or escape through the dog door!',
+        2.6,
+      );
+    }
+
+    if (peopleResult.caughtBy && catchCooldown <= 0) {
+      catchCooldown = 2.0;
+      sound.playCaught();
+      controller.pulseHaptics(renderer, 'both', 0.9, 180);
+      controller.resetToSpawn(house.spawnPosition, house.spawnYaw);
+      house.people.resetAllChases();
+      showToast(
+        `CAUGHT BY ${peopleResult.caughtBy.toUpperCase()}!`,
+        'They scooped you up and put you back in your hamster cage!',
+        3.6,
+      );
+    }
     const input = controller.readInputs(renderer);
     if (input.recenterPressed) {
       recenterVRSeat();
